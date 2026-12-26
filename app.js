@@ -12,7 +12,7 @@
    ============================================================ */
 
 const STORE_KEY = 'habits.v1';
-const APP_VERSION = '0.10';
+const APP_VERSION = '0.11';
 
 /* Zoom : compact / normal / large. Une tuile plus large montre plus d'historique. */
 const ZOOM_LEVELS = 3;
@@ -1004,18 +1004,18 @@ function yearHeatHtml(habits, y) {
   );
 }
 
-function monthHeatHtml(habits, y, m) {
-  const t = todayDate();
-  const tKey = keyOf(t);
-  const nDays = daysInMonth(y, m);
-  const lead = (new Date(y, m, 1).getDay() + 6) % 7;
+function monthHeatHtml(habits, month) {
+  const tKey = keyOf(todayDate());
+  const lead = (month.getDay() + 6) % 7;
   let cells = '';
-  for (let i = 0; i < lead; i++) cells += '<div class="hc blank"></div>';
-  for (let day = 1; day <= nDays; day++) {
-    const k = keyOf(new Date(y, m, day));
+  for (let i = 0; i < CAL_CELLS; i++) {
+    const d = addDays(month, i - lead);
+    const k = keyOf(d);
     const cls = ['hc'];
     let style = '';
-    if (k > tKey) {
+    if (d.getMonth() !== month.getMonth()) {
+      cls.push('out');
+    } else if (k > tKey) {
       cls.push('future');
     } else {
       const existing = habits.filter(h => h.createdAt <= k);
@@ -1025,18 +1025,11 @@ function monthHeatHtml(habits, y, m) {
         cls.push('lit');
         style = ' style="background:rgba(139,92,246,' + (0.16 + 0.62 * f).toFixed(2) + ')"';
       }
+      if (k === tKey) cls.push('today');
     }
-    if (k === tKey) cls.push('today');
-    cells += '<div class="' + cls.join(' ') + '"' + style + '>' + day + '</div>';
+    cells += '<div class="' + cls.join(' ') + '"' + style + '>' + d.getDate() + '</div>';
   }
-  return (
-    '<div class="stats-card">' +
-      '<div id="heat-swipe" class="swipeable">' +
-        '<div class="heat-head">' + DAY_LETTERS.map(l => '<span>' + l.replace('.', '') + '</span>').join('') + '</div>' +
-        '<div class="heat">' + cells + '</div>' +
-      '</div>' +
-    '</div>'
-  );
+  return '<div class="heat">' + cells + '</div>';
 }
 
 function habitRowsHtml(habits, fromKey, toKey) {
@@ -1065,21 +1058,64 @@ function habitRowsHtml(habits, fromKey, toKey) {
   );
 }
 
+let statsPager = null;
+
 /* Décale la période des stats, sans dépasser le mois / l'année en cours. */
 function shiftStatsPeriod(dir) {
+  if (ui.statsMode === 'month') return statsPager.shift(dir);
+  const next = ui.statsYear + dir;
+  if (next > todayDate().getFullYear()) return false;
+  ui.statsYear = next;
+  renderStats();
+  return true;
+}
+
+/* Bornes et intitulé de la période affichée */
+function statsPeriod() {
   const t = todayDate();
   if (ui.statsMode === 'month') {
-    const next = new Date(ui.statsMonth.getFullYear(), ui.statsMonth.getMonth() + dir, 1);
-    if (next > new Date(t.getFullYear(), t.getMonth(), 1)) return false;
-    ui.statsMonth = next;
-  } else {
-    const next = ui.statsYear + dir;
-    if (next > t.getFullYear()) return false;
-    ui.statsYear = next;
+    const y = ui.statsMonth.getFullYear();
+    const m = ui.statsMonth.getMonth();
+    return {
+      fromKey: keyOf(ui.statsMonth),
+      toKey: keyOf(new Date(y, m, daysInMonth(y, m))),
+      label: fmtMonthYear(ui.statsMonth),
+      canNext: !isLastMonth(ui.statsMonth),
+    };
   }
-  renderStats();
-  slideIn($('#heat-swipe'), dir);
-  return true;
+  return {
+    fromKey: ui.statsYear + '-01-01',
+    toKey: ui.statsYear + '-12-31',
+    label: String(ui.statsYear),
+    canNext: ui.statsYear < t.getFullYear(),
+  };
+}
+
+function statsCountHtml(habits, period) {
+  const st = periodStats(habits, period.fromKey, period.toKey);
+  return statPairHtml(
+    { icon: ICON.hash, value: st.done, label: 'Réalisations' },
+    { icon: ICON.percent, value: Math.round(st.rate * 100), label: 'Taux de réussite' }
+  );
+}
+
+/* Après un balayage : l'intitulé suit aussitôt, les chiffres une fois la bande
+   posée, pour ne pas ralentir le glissement. Le carrousel n'est pas reconstruit. */
+let statsRefresh = null;
+
+function onStatsMonth(month) {
+  ui.statsMonth = month;
+  const period = statsPeriod();
+  els.stats.querySelector('.period-label').textContent = period.label;
+  els.stats.querySelector('[data-period="1"]').disabled = !period.canNext;
+  clearTimeout(statsRefresh);
+  statsRefresh = setTimeout(() => {
+    const count = $('#stats-count'), rows = $('#stats-rows');
+    if (ui.statsMode !== 'month' || !count) return;
+    const habits = catHabits(), now = statsPeriod();
+    count.innerHTML = statsCountHtml(habits, now);
+    rows.innerHTML = habitRowsHtml(habits, now.fromKey, now.toKey);
+  }, 340);
 }
 
 function renderStats() {
@@ -1097,32 +1133,14 @@ function renderStats() {
   const habits = catHabits();
   const isMonth = ui.statsMode === 'month';
 
-  let fromKey, toKey, label, canNext;
-  if (isMonth) {
-    const y = ui.statsMonth.getFullYear();
-    const m = ui.statsMonth.getMonth();
-    fromKey = keyOf(new Date(y, m, 1));
-    toKey = keyOf(new Date(y, m, daysInMonth(y, m)));
-    label = fmtMonthYear(ui.statsMonth);
-    canNext = y < t.getFullYear() || (y === t.getFullYear() && m < t.getMonth());
-  } else {
-    fromKey = ui.statsYear + '-01-01';
-    toKey = ui.statsYear + '-12-31';
-    label = String(ui.statsYear);
-    canNext = ui.statsYear < t.getFullYear();
-  }
-
-  const st = periodStats(habits, fromKey, toKey);
+  const period = statsPeriod();
   let curStreak = 0, best = 0;
   for (const h of habits) {
     curStreak = Math.max(curStreak, currentStreak(h.id));
     best = Math.max(best, bestStreak(h.id));
   }
 
-  const countTiles = statPairHtml(
-    { icon: ICON.hash, value: st.done, label: 'Réalisations' },
-    { icon: ICON.percent, value: Math.round(st.rate * 100), label: 'Taux de réussite' }
-  );
+  const countTiles = '<div id="stats-count">' + statsCountHtml(habits, period) + '</div>';
   const streakTiles = statPairHtml(
     { icon: ICON.drop, value: curStreak, label: 'Série en cours' },
     { icon: ICON.drop, value: best, label: 'Meilleure série' }
@@ -1136,12 +1154,15 @@ function renderStats() {
     '</div>' +
     '<div class="period-nav">' +
       '<button class="icon-btn" data-period="-1" aria-label="Période précédente">' + ICON.left + '</button>' +
-      '<span class="period-label">' + label + '</span>' +
-      '<button class="icon-btn" data-period="1" aria-label="Période suivante"' + (canNext ? '' : ' disabled') + '>' + ICON.right + '</button>' +
+      '<span class="period-label">' + period.label + '</span>' +
+      '<button class="icon-btn" data-period="1" aria-label="Période suivante"' + (period.canNext ? '' : ' disabled') + '>' + ICON.right + '</button>' +
     '</div>' +
     (isMonth
       ? countTiles +
-        monthHeatHtml(habits, ui.statsMonth.getFullYear(), ui.statsMonth.getMonth()) +
+        '<div class="stats-card">' +
+          '<div class="heat-head">' + DAY_LETTERS.map(l => '<span>' + l.replace('.', '') + '</span>').join('') + '</div>' +
+          '<div id="heat-pager" class="pager"></div>' +
+        '</div>' +
         streakTiles
       : yearHeatHtml(habits, ui.statsYear) +
         countTiles +
@@ -1153,13 +1174,15 @@ function renderStats() {
           ).join('') + '</div>' +
         '</div>' +
         streakTiles) +
-    habitRowsHtml(habits, fromKey, toKey);
+    '<div id="stats-rows">' + habitRowsHtml(habits, period.fromKey, period.toKey) + '</div>';
 
-  attachSwipe($('#heat-swipe'),
-    () => shiftStatsPeriod(-1),
-    () => shiftStatsPeriod(1));
-
-  if (!isMonth) {
+  if (isMonth) {
+    statsPager = createPager($('#heat-pager'), {
+      month: ui.statsMonth,
+      html: month => monthHeatHtml(habits, month),
+      onChange: onStatsMonth,
+    });
+  } else {
     buildAreaChart(habits, ui.statsYear);
     const scroller = $('#ygrid-scroll');
     if (scroller && ui.statsYear === t.getFullYear()) {
@@ -1227,21 +1250,14 @@ function detailGridHtml(h) {
   );
 }
 
-function calendarHtml(h) {
-  const t = todayDate();
-  const tKey = keyOf(t);
-  const y = ui.detailMonth.getFullYear();
-  const m = ui.detailMonth.getMonth();
-  const nDays = daysInMonth(y, m);
-  const first = new Date(y, m, 1);
-  const lead = (first.getDay() + 6) % 7;
-  const cellsTotal = Math.ceil((lead + nDays) / 7) * 7;
-
+function calendarMonthHtml(h, month) {
+  const tKey = keyOf(todayDate());
+  const lead = (month.getDay() + 6) % 7;
   let cells = '';
-  for (let i = 0; i < cellsTotal; i++) {
-    const d = addDays(first, i - lead);
+  for (let i = 0; i < CAL_CELLS; i++) {
+    const d = addDays(month, i - lead);
     const k = keyOf(d);
-    const inMonth = d.getMonth() === m;
+    const inMonth = d.getMonth() === month.getMonth();
     const done = inMonth && isChecked(h.id, k);
     const cls = ['day'];
     let style = '';
@@ -1258,31 +1274,28 @@ function calendarHtml(h) {
         '<span class="dot"' + (done ? ' style="background:' + h.color + '"' : '') + '></span>' +
       '</div>';
   }
+  return '<div class="cal">' + cells + '</div>';
+}
 
-  const canNext = y < t.getFullYear() || (y === t.getFullYear() && m < t.getMonth());
+function calendarHtml() {
   return (
-    '<div id="cal-swipe" class="swipeable">' +
-      '<div class="cal-head">' + DAY_LETTERS.map(l => '<span>' + l + '</span>').join('') + '</div>' +
-      '<div class="cal">' + cells + '</div>' +
-    '</div>' +
+    '<div class="cal-head">' + DAY_LETTERS.map(l => '<span>' + l + '</span>').join('') + '</div>' +
+    '<div id="cal-pager" class="pager"></div>' +
     '<div class="cal-nav">' +
-      '<div class="dchip">' + ICON.calendar + fmtMonthYear(ui.detailMonth) + '</div>' +
+      '<div class="dchip">' + ICON.calendar + '<span id="cal-month">' + fmtMonthYear(ui.detailMonth) + '</span></div>' +
       '<div class="spacer"></div>' +
       '<button class="icon-btn" data-cal-nav="-1" aria-label="Mois précédent">' + ICON.left + '</button>' +
-      '<button class="icon-btn" data-cal-nav="1" aria-label="Mois suivant"' + (canNext ? '' : ' disabled') + '>' + ICON.right + '</button>' +
+      '<button class="icon-btn" data-cal-nav="1" aria-label="Mois suivant"' + (isLastMonth(ui.detailMonth) ? ' disabled' : '') + '>' + ICON.right + '</button>' +
     '</div>'
   );
 }
 
-/* Décale le mois de la fiche, sans jamais dépasser le mois courant. */
-function shiftDetailMonth(dir) {
-  const t = todayDate();
-  const next = new Date(ui.detailMonth.getFullYear(), ui.detailMonth.getMonth() + dir, 1);
-  if (next > new Date(t.getFullYear(), t.getMonth(), 1)) return false;
-  ui.detailMonth = next;
-  renderDetail(true);
-  slideIn($('#cal-swipe'), dir);
-  return true;
+let detailPager = null;
+
+function onDetailMonth(month) {
+  ui.detailMonth = month;
+  $('#cal-month').textContent = fmtMonthYear(month);
+  els.detailBody.querySelector('[data-cal-nav="1"]').disabled = isLastMonth(month);
 }
 
 /* keepScroll : laisser la frise où elle est, au lieu de la ramener à aujourd'hui */
@@ -1312,15 +1325,16 @@ function renderDetail(keepScroll) {
       '<button class="icon-btn" data-delete aria-label="Supprimer">' + ICON.trash + '</button>' +
     '</div>' +
     '<div class="divider"></div>' +
-    calendarHtml(h);
+    calendarHtml();
 
   const scroller = els.detailBody.querySelector('.tl-scroll');
   scroller.scrollLeft = scroller.scrollWidth - scroller.clientWidth - back;
 
-  /* balayage gauche/droite sur le calendrier pour changer de mois */
-  attachSwipe($('#cal-swipe'),
-    () => shiftDetailMonth(-1),
-    () => shiftDetailMonth(1));
+  detailPager = createPager($('#cal-pager'), {
+    month: ui.detailMonth,
+    html: month => calendarMonthHtml(h, month),
+    onChange: onDetailMonth,
+  });
 }
 
 /* ---------- Feuilles (ouverture / fermeture) ---------- */
@@ -2205,55 +2219,131 @@ async function checkForUpdate() {
 
 window.addEventListener('app-update-ready', showUpdateBar);
 
-/* ---------- Balayage horizontal (mois précédent / suivant) ---------- */
+/* ---------- Carrousel de mois (fiche et statistiques) ----------
 
-/* Le geste doit cohabiter avec le défilement vertical de la feuille :
-   on ne prend la main que si le mouvement est franchement horizontal. */
-const EDGE_ZONE = 32;   /* bande réservée au geste « retour » du système */
+   Le mois affiché et ses deux voisins de chaque côté sont posés côte à côte, et
+   la bande suit le doigt. Au lâcher, le mois change tout de suite : le panneau
+   manquant est ajouté au bout, la bande décalée d'autant pour que rien ne bouge
+   à l'écran, puis elle glisse jusqu'à sa position de repos (0). L'animation vise
+   donc toujours 0, et on peut rattraper la bande en plein mouvement. */
 
-function attachSwipe(el, onPrev, onNext) {
-  if (!el) return;
-  let x0 = 0, y0 = 0, tracking = false, decided = false, horizontal = false;
+const EDGE_ZONE = 32;     /* dans un onglet, bande laissée au geste « page précédente » */
+const PAGER_GAP = 6;      /* espace entre deux mois, comme dans .pager-track */
+const PAGER_SIDE = 2;     /* mois préparés de chaque côté */
+const CAL_CELLS = 42;     /* toujours 6 semaines : la hauteur ne dépend pas du mois */
+
+function addMonths(d, n) {
+  return new Date(d.getFullYear(), d.getMonth() + n, 1);
+}
+
+function isLastMonth(month) {
+  return month >= addMonths(todayDate(), 0);
+}
+
+/* opts : month (mois de départ), html(mois) → contenu, onChange(mois).
+   Le mois courant est la limite : au-delà, la bande résiste et revient. */
+function createPager(el, opts) {
+  let month = opts.month;
+  let x = 0;                                   /* position voulue de la bande, en px */
+  const track = document.createElement('div');
+  track.className = 'pager-track';
+
+  const pane = m => {
+    const div = document.createElement('div');
+    div.className = 'pager-pane';
+    div.innerHTML = opts.html(m);
+    return div;
+  };
+  const markCurrent = () => [...track.children].forEach((div, i) =>
+    div.setAttribute('aria-hidden', i === PAGER_SIDE ? 'false' : 'true'));
+
+  for (let i = -PAGER_SIDE; i <= PAGER_SIDE; i++) track.appendChild(pane(addMonths(month, i)));
+  markCurrent();
+  el.replaceChildren(track);
+
+  const pitch = () => el.clientWidth + PAGER_GAP;
+  const visibleX = () => new DOMMatrixReadOnly(getComputedStyle(track).transform).m41;
+  const place = (value, animate) => {
+    const max = PAGER_SIDE * pitch();
+    x = Math.max(-max, Math.min(max, value));
+    track.classList.toggle('settling', !!animate);
+    track.style.transform = 'translate3d(' + x + 'px,0,0)';
+  };
+
+  function shift(dir) {
+    if (dir > 0 && isLastMonth(month)) return false;
+    const from = visibleX() + dir * pitch();
+    month = addMonths(month, dir);
+    if (dir > 0) {
+      track.firstChild.remove();
+      track.appendChild(pane(addMonths(month, PAGER_SIDE)));
+    } else {
+      track.lastChild.remove();
+      track.prepend(pane(addMonths(month, -PAGER_SIDE)));
+    }
+    markCurrent();
+    place(from, false);
+    void track.offsetWidth;                    /* prend acte du départ avant d'animer */
+    place(0, true);
+    opts.onChange(month);
+    return true;
+  }
+
+  /* --- geste --- */
+  let touch = null;
 
   el.addEventListener('touchstart', e => {
-    if (e.touches.length !== 1) { tracking = false; return; }
-    x0 = e.touches[0].clientX;
-    y0 = e.touches[0].clientY;
-    /* Un geste parti du bord de l'écran appartient au navigateur (retour
-       arrière) : impossible de le lui reprendre, on ne le concurrence pas. */
-    if (x0 < EDGE_ZONE || x0 > window.innerWidth - EDGE_ZONE) { tracking = false; return; }
-    tracking = true;
-    decided = false;
-    horizontal = false;
+    if (e.touches.length !== 1) {
+      if (touch) { touch = null; place(0, true); }
+      return;
+    }
+    const { clientX, clientY } = e.touches[0];
+    /* Dans un onglet, un geste parti du bord appartient au navigateur. L'app
+       installée n'a pas de page précédente : tout le calendrier est utilisable. */
+    if (!envInfo().standalone && (clientX < EDGE_ZONE || clientX > window.innerWidth - EDGE_ZONE)) return;
+    const base = visibleX();
+    touch = { x0: clientX, y0: clientY, base, caught: Math.abs(base) > 2, horizontal: false, trail: [] };
+    place(base, false);
   }, { passive: true });
 
   el.addEventListener('touchmove', e => {
-    if (!tracking || e.touches.length !== 1) return;
-    const dx = e.touches[0].clientX - x0;
-    const dy = e.touches[0].clientY - y0;
-    if (!decided && (Math.abs(dx) > 12 || Math.abs(dy) > 12)) {
-      decided = true;
-      horizontal = Math.abs(dx) > Math.abs(dy) * 1.4;
+    if (!touch || e.touches.length !== 1) return;
+    const { clientX, clientY } = e.touches[0];
+    if (!touch.horizontal) {
+      const dx = Math.abs(clientX - touch.x0), dy = Math.abs(clientY - touch.y0);
+      if (dx < 6 && dy < 6) return;
+      if (dx <= dy) { touch = null; place(0, true); return; }    /* défilement de la page */
+      touch.horizontal = true;
+      touch.x0 = clientX;                      /* part d'ici, sans rattraper le seuil d'un bond */
     }
-    if (decided && horizontal) e.preventDefault();   /* on garde le geste */
+    e.preventDefault();
+    let next = touch.base + clientX - touch.x0;
+    if (next < 0 && isLastMonth(month)) next *= 0.3;
+    place(next, false);
+    touch.trail.push([e.timeStamp, clientX]);
+    while (touch.trail.length > 2 && e.timeStamp - touch.trail[0][0] > 80) touch.trail.shift();
   }, { passive: false });
 
-  el.addEventListener('touchend', e => {
-    if (!tracking || !decided || !horizontal) { tracking = false; return; }
-    tracking = false;
-    const dx = e.changedTouches[0].clientX - x0;
-    if (Math.abs(dx) < 45) return;
-    suppressNextClick();
-    if (dx > 0) onPrev();
-    else onNext();
-  });
-}
+  const release = e => {
+    if (!touch || e.touches.length) return;
+    const { horizontal, caught, trail } = touch;
+    touch = null;
+    /* un appui qui a rattrapé la bande en mouvement ne doit cocher aucun jour */
+    if (caught && !horizontal) suppressNextClick();
+    let dir = 0;
+    if (horizontal && e.type === 'touchend') {
+      const [t0, a] = trail[0], [t1, b] = trail[trail.length - 1];
+      const still = e.timeStamp - t1 > 80;     /* doigt arrêté avant d'être levé */
+      const speed = still || t1 === t0 ? 0 : (b - a) / (t1 - t0);
+      if (Math.abs(speed) > 0.25) dir = speed < 0 ? 1 : -1;
+      else if (Math.abs(x) > pitch() / 3) dir = x < 0 ? 1 : -1;
+    }
+    if (!dir || !shift(dir)) place(0, true);
+  };
+  el.addEventListener('touchend', release);
+  el.addEventListener('touchcancel', release);
 
-function slideIn(el, dir) {
-  if (!el) return;
-  el.classList.remove('slide-from-left', 'slide-from-right');
-  void el.offsetWidth;                  /* relance l'animation */
-  el.classList.add(dir > 0 ? 'slide-from-left' : 'slide-from-right');
+  return { shift };
 }
 
 /* ---------- Coches ---------- */
@@ -2472,7 +2562,7 @@ document.addEventListener('click', e => {
 
   const calNav = target.closest('[data-cal-nav]');
   if (calNav && !calNav.disabled) {
-    shiftDetailMonth(+calNav.dataset.calNav);
+    detailPager.shift(+calNav.dataset.calNav);
     return;
   }
 });

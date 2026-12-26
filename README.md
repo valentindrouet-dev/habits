@@ -63,7 +63,7 @@ L'app est servie par un *service worker* en « réseau d'abord » pour son code
 (HTML/CSS/JS) : **au lancement suivant un déploiement, la nouvelle version est
 chargée automatiquement**. Le cache ne sert que de secours hors-ligne.
 
-La version installée s'affiche en petit **à droite du titre** (`v0.10`), et dans
+La version installée s'affiche en petit **à droite du titre** (`v0.11`), et dans
 Réglages → **Version**, avec un bouton pour forcer une vérification. Si une nouvelle
 version arrive pendant que l'app est ouverte, un bandeau « Nouvelle version
 disponible » apparaît.
@@ -178,9 +178,11 @@ passifs**, et bloquent le défilement avant qu'il ne démarre (pendant l'appui l
 doigt n'a pas bougé, donc rien n'est encore lancé). La souris est gérée en parallèle
 pour l'ordinateur.
 
-Le balayage horizontal ignore volontairement les gestes partis des **32 premiers pixels
-de chaque bord** : cette zone appartient au geste « page précédente » du navigateur, qui
-ne peut pas lui être repris — le concurrencer faisait quitter l'app.
+Les calendriers de mois sont un **carrousel** qui suit le doigt et qu'on peut rattraper en
+plein mouvement. Ils font toujours 6 semaines de haut, pour ne pas changer de taille d'un
+mois à l'autre. Dans un onglet, il ignore les gestes partis des **32 premiers pixels de
+chaque bord**, réservés au « page précédente » du navigateur ; l'app installée n'a pas
+cette limite.
 
 ## Structure
 

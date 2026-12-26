@@ -1138,7 +1138,7 @@ button {
   color: var(--dim);
 }
 
-.heat .hc.blank { background: transparent; }
+.heat .hc.out { background: transparent; color: var(--dim-2); }
 .heat .hc.future { opacity: 0.35; }
 .heat .hc.today { box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.45); }
 .heat .hc.lit { color: #fff; }
@@ -1698,22 +1698,22 @@ input[type="time"]:focus { border-color: var(--accent); }
 #size-btn:active { background: rgba(255, 255, 255, 0.06); }
 #size-btn .lvl { display: none; }
 
-/* ---------- Balayage entre les mois ---------- */
+/* ---------- Carrousel de mois ---------- */
 
-.swipeable {
-  touch-action: pan-y;      /* le défilement vertical reste possible */
+.pager {
   overflow: hidden;
+  touch-action: pan-y;      /* le défilement vertical reste au navigateur */
 }
 
-.slide-from-right { animation: slideFromRight 0.24s cubic-bezier(0.32, 0.72, 0, 1); }
-.slide-from-left  { animation: slideFromLeft  0.24s cubic-bezier(0.32, 0.72, 0, 1); }
-
-@keyframes slideFromRight {
-  from { transform: translateX(28%); opacity: 0.3; }
-  to   { transform: none; opacity: 1; }
+.pager-track {
+  display: flex;
+  gap: 6px;                 /* PAGER_GAP */
+  width: 100%;              /* sans quoi la marge négative élargirait la bande */
+  margin-left: calc(-200% - 12px);   /* deux mois préparés à gauche */
+  will-change: transform;
 }
 
-@keyframes slideFromLeft {
-  from { transform: translateX(-28%); opacity: 0.3; }
-  to   { transform: none; opacity: 1; }
-}
+.pager-track.settling { transition: transform 0.32s cubic-bezier(0.22, 0.8, 0.3, 1); }
+
+.pager-pane { flex: 0 0 100%; min-width: 0; }
+
