@@ -12,7 +12,7 @@
    ============================================================ */
 
 const STORE_KEY = 'habits.v1';
-const APP_VERSION = '0.11';
+const APP_VERSION = '0.12';
 
 /* Zoom : compact / normal / large. Une tuile plus large montre plus d'historique. */
 const ZOOM_LEVELS = 3;
@@ -752,11 +752,7 @@ function checkBtnHtml(h, done, cls) {
 }
 
 function habitSubline(h) {
-  const s = currentStreak(h.id);
-  if (s > 0) return '🔥 ' + s + (s > 1 ? ' jours' : ' jour') + ' d\'affilée';
-  const total = totalChecks(h.id);
-  if (total > 0) return total + ' fois au total';
-  return 'Commencez aujourd\'hui !';
+  return totalChecks(h.id) + ' fois au total';
 }
 
 function tileHtml(h, selKey, sub, weeks) {
@@ -867,7 +863,7 @@ function renderHome(animateId) {
     const z = zoomOf(mode);
     if (mode === 'grid') {
       const weeks = ZOOM_WEEKS.grid[z];
-      /* en grand, la tuile a la place d'afficher la série plutôt que le mois */
+      /* en grand, la tuile a la place d'afficher le total plutôt que le mois */
       const sub = h => (z === 2 ? habitSubline(h) : ui.selectedDay.toLocaleDateString('fr-FR', { month: 'long' }));
       content = '<div class="tile-grid z' + z + '" data-sortable>' +
         list.map(h => tileHtml(h, selKey, sub(h), weeks)).join('') + '</div>';
