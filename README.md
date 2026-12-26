@@ -16,6 +16,8 @@ stockées sur votre appareil (aucun serveur, aucun compte).
 - 🔍 **3 tailles par mode** : en grille, le bouton chiffré de la pilule choisit
   **4, 3 ou 2 habitudes par ligne** ; ailleurs S / M / L. Réglable au bouton
   ou au **pincement à deux doigts**. Chaque vue garde sa propre taille
+- 📆 **Toute l'année dans les grandes cartes** : d'un coup d'œil en taille S ; en M (6 mois)
+  et L (4 mois), glissez la frise pour remonter le temps, toutes les cartes suivent
 - 👉 **Balayage gauche/droite** sur le calendrier du mois (fiche d'habitude et statistiques)
   pour passer d'un mois à l'autre
 - 🗓️ Mini-grille **en lecture calendrier** sur chaque tuile : 7 colonnes (lundi → dimanche),
@@ -25,7 +27,8 @@ stockées sur votre appareil (aucun serveur, aucun compte).
 - 🔥 Séries en cours et records (jours d'affilée)
 - 📊 Statistiques **par mois** : réalisations, taux de réussite, calendrier de chaleur, détail par habitude
 - 📈 Statistiques **par année** : grande grille de l'année, courbe « Réalisations / Mois », détail par habitude
-- 📅 Fiche par habitude : grille des 6 derniers mois + **calendrier interactif** pour cocher / corriger un jour passé
+- 📅 Fiche par habitude : **historique complet** à faire défiler (une année au minimum, puis jusqu'à
+  la première coche) + **calendrier interactif** pour cocher / corriger un jour passé
 - ⏪ **Cocher dans le passé** : flèches ‹ › sur l'accueil pour revenir à hier ou avant et cocher directement
 - 💾 **Sauvegarde** : export JSON (fichier ou presse-papier) et restauration, dans les Réglages
 - 🔔 **Rappel quotidien** à l'heure de votre choix (voir les limites ci-dessous)
@@ -60,7 +63,7 @@ L'app est servie par un *service worker* en « réseau d'abord » pour son code
 (HTML/CSS/JS) : **au lancement suivant un déploiement, la nouvelle version est
 chargée automatiquement**. Le cache ne sert que de secours hors-ligne.
 
-La version installée s'affiche en petit **à droite du titre** (`v0.08`), et dans
+La version installée s'affiche en petit **à droite du titre** (`v0.09`), et dans
 Réglages → **Version**, avec un bouton pour forcer une vérification. Si une nouvelle
 version arrive pendant que l'app est ouverte, un bandeau « Nouvelle version
 disponible » apparaît.

@@ -12,18 +12,20 @@
    ============================================================ */
 
 const STORE_KEY = 'habits.v1';
-const APP_VERSION = '0.08';
-const WEEKS_TILE = 7;
-const WEEKS_WIDE = 26;
+const APP_VERSION = '0.09';
 
 /* Zoom : compact / normal / large. Une tuile plus large montre plus d'historique. */
 const ZOOM_LEVELS = 3;
 const ZOOM_WEEKS = {
   grid: [5, 7, 10],
-  list: [34, 26, 17],
+  /* Semaines visibles dans la largeur d'une carte ; la frise défile au-delà.
+     53 = l'année entière d'un coup d'œil. La demi-semaine des deux autres tailles
+     laisse dépasser une colonne à gauche, signe que l'historique continue. */
+  list: [53, 25.5, 16.5],
 };
 const ZOOM_DOTS = [7, 7, 14];
 const ZOOM_NAMES = ['Compact', 'Normal', 'Large'];
+const LIST_SPANS = ['Année entière', '6 mois', '4 mois'];
 const GRID_COLS = [4, 3, 2];   /* habitudes par ligne, du plus dense au plus grand */
 
 const PALETTE = [
@@ -420,6 +422,7 @@ const ui = {
   statsYear: now.getFullYear(),
   detailId: null,
   detailMonth: new Date(now.getFullYear(), now.getMonth(), 1),
+  timelineBack: 0,          /* recul des frises de la vue complète, en part de leur largeur */
   editId: null,
   editEmoji: '⭐',
   editColor: PALETTE[4],
@@ -596,6 +599,146 @@ function weeksGridHtml(h, weeks, cls, selKey) {
   return html;
 }
 
+/* ---------- Frise chronologique (fiche et vue complète) ----------
+
+   Une colonne par semaine, du lundi au dimanche. Elle couvre au moins une année
+   glissante et remonte jusqu'à la première coche : une fenêtre fixe plus courte
+   masquait les coches anciennes, qui semblaient perdues.
+
+   Dessinée en SVG : un tracé des jours vides, partagé par toutes les cartes, et
+   un tracé des coches par habitude. Avec une case HTML par jour, une année pour
+   29 habitudes demandait plus de 10 000 éléments, reconstruits à chaque coche. */
+
+const YEAR_WEEKS = 53;
+const MAX_WEEKS = YEAR_WEEKS * 10;    /* garde-fou : date aberrante dans un import */
+const CELL = 20;                      /* unités du dessin : côté d'une case… */
+const PITCH = 25;                     /* …et pas d'une case à la suivante */
+
+function timelineWidth(weeks) {
+  return weeks * PITCH - (PITCH - CELL);
+}
+
+function dayPath(i) {
+  const x = Math.floor(i / 7) * PITCH;
+  const y = (i % 7) * PITCH;
+  return 'M' + (x + 6) + ' ' + y + 'h8q6 0 6 6v8q0 6-6 6h-8q-6 0-6-6v-8q0-6 6-6z';
+}
+
+/* Période couverte par ces habitudes, et place de chaque jour dans le dessin. */
+function timelineRange(habits) {
+  const today = todayDate();
+  const lastMonday = mondayOf(today);
+
+  let first = null;
+  for (const h of habits) {
+    for (const k in state.checks[h.id]) if (first === null || k < first) first = k;
+  }
+  let weeks = YEAR_WEEKS;
+  if (first !== null) {
+    const d = parseKey(first);
+    const from = mondayOf(new Date(d.getFullYear(), d.getMonth(), 1));
+    const span = daysBetween(from, lastMonday) / 7 + 1;
+    if (span > weeks) weeks = Math.min(span, MAX_WEEKS);
+  }
+
+  const start = addDays(lastMonday, -(weeks - 1) * 7);
+  const todayKey = keyOf(today);
+  const at = {};                      /* "AAAA-MM-JJ" → rang du jour dans la frise */
+  const months = [];
+  let past = '', ahead = '';
+  for (let i = 0; i < weeks * 7; i++) {
+    const d = addDays(start, i);
+    const k = keyOf(d);
+    at[k] = i;
+    if (k <= todayKey) past += dayPath(i);
+    else ahead += dayPath(i);
+    if (d.getDate() === 1) months.push({ col: Math.floor(i / 7), month: d.getMonth(), year: d.getFullYear() });
+  }
+  return { weeks, at, months, past, ahead };
+}
+
+/* Tracés communs aux cartes, à placer une fois avant elles (option shared). */
+function timelineDefsHtml(range) {
+  return (
+    '<svg class="tl-defs" aria-hidden="true"><defs>' +
+      '<path id="tl-past" d="' + range.past + '"/>' +
+      '<path id="tl-ahead" d="' + range.ahead + '"/>' +
+    '</defs></svg>'
+  );
+}
+
+/* Chaque mois est écrit au-dessus de la semaine de son 1er jour, dans la place
+   libre jusqu'au suivant : janvier porte l'année si elle tient, et un mois qui
+   commence n'apparaît qu'une fois assez large pour son nom. */
+function timelineMonthsHtml(range, charsPerWeek) {
+  const end = timelineWidth(range.weeks) / PITCH;     /* pas d'espace après la dernière semaine */
+  return range.months.map((m, i) => {
+    const next = range.months[i + 1];
+    const room = ((next ? next.col : end) - m.col) * charsPerWeek;
+    let text = MONTH_CAP[m.month];
+    if (charsPerWeek < 2) text = text.replace('.', '');
+    if (m.month === 0 && text.length + 5 <= room) text += ' ' + m.year;
+    if (text.length > room) return '';
+    const left = (m.col * PITCH / timelineWidth(range.weeks) * 100).toFixed(3);
+    return '<span' + (m.month === 0 ? ' class="jan"' : '') + ' style="left:' + left + '%">' + text + '</span>';
+  }).join('');
+}
+
+/* opts : selKey (jour entouré), width (largeur CSS de toute la frise),
+   charsPerWeek (caractères tenant au-dessus d'une semaine), shared */
+function timelineHtml(h, range, opts) {
+  let done = '';
+  for (const k in state.checks[h.id]) {
+    if (range.at[k] !== undefined) done += dayPath(range.at[k]);
+  }
+  const shape = (id, d) => (opts.shared ? '<use href="#' + id + '"' : '<path d="' + d + '"');
+  const sel = range.at[opts.selKey];
+  return (
+    '<div class="tl-scroll">' +
+      '<div class="tl" style="width:' + opts.width + '">' +
+        '<div class="tl-months">' + timelineMonthsHtml(range, opts.charsPerWeek) + '</div>' +
+        '<svg viewBox="0 0 ' + timelineWidth(range.weeks) + ' ' + timelineWidth(7) + '" fill="' + h.color + '" aria-hidden="true">' +
+          shape('tl-past', range.past) + ' fill-opacity="0.13"/>' +
+          shape('tl-ahead', range.ahead) + ' fill-opacity="0.05"/>' +
+          '<path class="tl-done" d="' + done + '"/>' +
+          (sel === undefined ? '' :
+            '<rect class="tl-sel" x="' + (Math.floor(sel / 7) * PITCH + 1.5) + '" y="' + ((sel % 7) * PITCH + 1.5) +
+            '" width="17" height="17" rx="4.5"/>') +
+        '</svg>' +
+      '</div>' +
+    '</div>'
+  );
+}
+
+/* Dans la vue complète, toutes les cartes partagent la même période : en faire
+   défiler une entraîne les autres. La position est retenue par rapport au présent,
+   pour survivre à un nouveau rendu (cocher un jour ne doit pas ramener à
+   aujourd'hui) comme à un changement de taille. */
+let timelineX = 0;
+
+function placeTimelines() {
+  const all = els.home.querySelectorAll('.tl-scroll');
+  if (!all.length || !all[0].clientWidth) return;     /* onglet masqué : setTab s'en charge */
+  const { scrollWidth, clientWidth } = all[0];
+  timelineX = Math.max(0, scrollWidth - clientWidth - ui.timelineBack * scrollWidth);
+  for (const el of all) el.scrollLeft = timelineX;
+}
+
+els.home.addEventListener('scroll', e => {
+  const el = e.target;
+  if (!el.classList || !el.classList.contains('tl-scroll')) return;
+  const max = el.scrollWidth - el.clientWidth;
+  const x = Math.max(0, Math.min(max, el.scrollLeft));   /* iOS sort des bornes en rebondissant */
+  if (Math.abs(x - timelineX) < 1) return;               /* écho d'une carte entraînée */
+  timelineX = x;
+  ui.timelineBack = (max - x) / el.scrollWidth;
+  for (const other of els.home.querySelectorAll('.tl-scroll')) {
+    if (other !== el) other.scrollLeft = x;
+  }
+}, { capture: true, passive: true });
+
+window.addEventListener('resize', placeTimelines);
+
 /* ---------- Rendu : accueil ---------- */
 
 function checkBtnHtml(h, done, cls) {
@@ -653,7 +796,7 @@ function checkRowHtml(h, selKey, nDots) {
   );
 }
 
-function cardHtml(h, selKey, weeks) {
+function cardHtml(h, selKey, range, visibleWeeks) {
   return (
     '<article class="card" data-card="' + h.id + '">' +
       '<div class="card-top">' +
@@ -664,9 +807,12 @@ function cardHtml(h, selKey, weeks) {
         '</div>' +
         checkBtnHtml(h, isChecked(h.id, selKey), 'check') +
       '</div>' +
-      '<div class="grid26" style="--weeks:' + weeks + '">' +
-        weeksGridHtml(h, weeks, 'c', selKey) +
-      '</div>' +
+      timelineHtml(h, range, {
+        selKey,
+        shared: true,
+        width: (timelineWidth(range.weeks) / timelineWidth(visibleWeeks) * 100).toFixed(3) + '%',
+        charsPerWeek: 56 / visibleWeeks,   /* sur un écran de 360 px, une carte tient 56 caractères de large */
+      }) +
     '</article>'
   );
 }
@@ -729,12 +875,14 @@ function renderHome(animateId) {
       content = '<div class="check-list z' + z + '" data-sortable>' +
         list.map(h => checkRowHtml(h, selKey, ZOOM_DOTS[z])).join('') + '</div>';
     } else {
-      content = '<div class="card-list z' + z + '" data-sortable>' +
-        list.map(h => cardHtml(h, selKey, ZOOM_WEEKS.list[z])).join('') + '</div>';
+      const range = timelineRange(state.habits);
+      content = timelineDefsHtml(range) + '<div class="card-list z' + z + '" data-sortable>' +
+        list.map(h => cardHtml(h, selKey, range, ZOOM_WEEKS.list[z])).join('') + '</div>';
     }
   }
 
   els.home.innerHTML = chipsHtml({ home: true }) + dayNavHtml() + content;
+  placeTimelines();
   syncPill();
 
   if (animateId) {
@@ -747,18 +895,19 @@ function sizeLabelFor(mode, z) {
   return mode === 'grid' ? String(GRID_COLS[z]) : ['S', 'M', 'L'][z];
 }
 
+function zoomName(mode, z) {
+  if (mode === 'grid') return GRID_COLS[z] + ' par ligne';
+  return (mode === 'list' ? LIST_SPANS : ZOOM_NAMES)[z];
+}
+
 function syncPill() {
   els.pill.hidden = ui.tab !== 'home' || !state.habits.length;
   const mode = state.settings.viewMode;
   const z = zoomOf(mode);
   els.sizeLabel.textContent = sizeLabelFor(mode, z);
   els.pill.querySelector('#size-btn').setAttribute(
-    'aria-label',
-    mode === 'grid'
-      ? GRID_COLS[z] + ' habitudes par ligne — appuyez pour changer'
-      : 'Taille : ' + ZOOM_NAMES[z] + ' — appuyez pour changer'
-  );
-  for (const b of els.pill.children) {
+    'aria-label', 'Taille : ' + zoomName(mode, z) + ' — appuyez pour changer');
+  for (const b of els.pill.querySelectorAll('[data-view]')) {
     const active = b.dataset.view === state.settings.viewMode;
     b.classList.toggle('active', active);
     let lvl = b.querySelector('.lvl');
@@ -770,7 +919,7 @@ function syncPill() {
     }
     const z = zoomOf(b.dataset.view);
     [...lvl.children].forEach((dot, i) => dot.classList.toggle('on', i <= z));
-    b.setAttribute('aria-label', (active ? 'Taille : ' + ZOOM_NAMES[z] + ' — appuyez pour changer' : b.dataset.view));
+    b.setAttribute('aria-label', (active ? 'Taille : ' + zoomName(mode, z) + ' — appuyez pour changer' : b.dataset.view));
   }
 }
 
@@ -783,11 +932,7 @@ function showZoomToast() {
     zoomToast.id = 'zoom-toast';
     document.body.appendChild(zoomToast);
   }
-  const mode = state.settings.viewMode;
-  const z = zoomOf(mode);
-  zoomToast.textContent = mode === 'grid'
-    ? GRID_COLS[z] + ' par ligne'
-    : ZOOM_NAMES[z];
+  zoomToast.textContent = zoomName(state.settings.viewMode, zoomOf());
   zoomToast.classList.add('show');
   clearTimeout(zoomToastTimer);
   zoomToastTimer = setTimeout(() => zoomToast.classList.remove('show'), 900);
@@ -1069,30 +1214,15 @@ function buildAreaChart(habits, y) {
 /* ---------- Rendu : feuille détail ---------- */
 
 function detailGridHtml(h) {
-  const t = todayDate();
-  const tKey = keyOf(t);
-  const start = addDays(mondayOf(t), -(WEEKS_WIDE - 1) * 7);
-  let labels = '';
-  for (let i = 0; i < WEEKS_WIDE * 7; i += 1) {
-    const d = addDays(start, i);
-    if (d.getDate() === 1) {
-      const col = Math.floor(i / 7);
-      labels += '<span style="left:' + (col * 15) + 'px">' + MONTH_CAP[d.getMonth()] + '</span>';
-    }
-  }
-  let cells = '';
-  for (let w = 0; w < WEEKS_WIDE; w++) {
-    for (let r = 0; r < 7; r++) {
-      cells += cellHtml(h, keyOf(addDays(start, w * 7 + r)), tKey, tKey, 'c');
-    }
-  }
+  const range = timelineRange([h]);
   return (
     '<div class="dgrid-row">' +
-      '<div class="dow-col" style="padding-top:18px">' + DOW_SIDE.map(l => '<span>' + l + '</span>').join('') + '</div>' +
-      '<div class="dgrid-wrap" id="dgrid-scroll">' +
-        '<div class="dlabels" style="width:' + (WEEKS_WIDE * 15) + 'px">' + labels + '</div>' +
-        '<div class="dgrid">' + cells + '</div>' +
-      '</div>' +
+      '<div class="dow-col">' + DOW_SIDE.map(l => '<span>' + l + '</span>').join('') + '</div>' +
+      timelineHtml(h, range, {
+        selKey: keyOf(todayDate()),
+        width: (range.weeks * 15 - 3) + 'px',     /* cases de 12 px, comme les lignes de .dow-col */
+        charsPerWeek: 2.5,
+      }) +
     '</div>'
   );
 }
@@ -1150,15 +1280,18 @@ function shiftDetailMonth(dir) {
   const next = new Date(ui.detailMonth.getFullYear(), ui.detailMonth.getMonth() + dir, 1);
   if (next > new Date(t.getFullYear(), t.getMonth(), 1)) return false;
   ui.detailMonth = next;
-  renderDetail();
+  renderDetail(true);
   slideIn($('#cal-swipe'), dir);
   return true;
 }
 
-function renderDetail() {
+/* keepScroll : laisser la frise où elle est, au lieu de la ramener à aujourd'hui */
+function renderDetail(keepScroll) {
   const h = state.habits.find(x => x.id === ui.detailId);
   if (!h) return;
   const s = currentStreak(h.id);
+  const before = keepScroll && els.detailBody.querySelector('.tl-scroll');
+  const back = before ? before.scrollWidth - before.clientWidth - before.scrollLeft : 0;
 
   els.detailBody.innerHTML =
     '<div class="detail-head">' +
@@ -1181,8 +1314,8 @@ function renderDetail() {
     '<div class="divider"></div>' +
     calendarHtml(h);
 
-  const scroller = $('#dgrid-scroll');
-  if (scroller) scroller.scrollLeft = scroller.scrollWidth;
+  const scroller = els.detailBody.querySelector('.tl-scroll');
+  scroller.scrollLeft = scroller.scrollWidth - scroller.clientWidth - back;
 
   /* balayage gauche/droite sur le calendrier pour changer de mois */
   attachSwipe($('#cal-swipe'),
@@ -2137,7 +2270,7 @@ function toggleCheck(id, key, opts) {
   renderHeader();
   renderHome(opts && opts.fromHome && next ? id : null);
   renderStats();
-  if (ui.sheetStack.includes('detail') && ui.detailId === id) renderDetail();
+  if (ui.sheetStack.includes('detail') && ui.detailId === id) renderDetail(true);
 }
 
 /* ---------- Grilles émoji / couleur (une seule fois) ---------- */
@@ -2163,6 +2296,7 @@ function setTab(tab) {
   document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   renderHeader();
   if (tab === 'stats') renderStats();
+  else placeTimelines();
   syncPill();
   window.scrollTo(0, 0);
 }
