@@ -12,7 +12,7 @@
    ============================================================ */
 
 const STORE_KEY = 'habits.v1';
-const APP_VERSION = '0.09';
+const APP_VERSION = '0.10';
 
 /* Zoom : compact / normal / large. Une tuile plus large montre plus d'historique. */
 const ZOOM_LEVELS = 3;
@@ -1732,9 +1732,10 @@ function notifDiagnosis() {
         '<ol>' +
           '<li>Ouvrez <b>Réglages</b> (iOS) → <b>Notifications</b></li>' +
           '<li>Trouvez <b>Habits</b> dans la liste et autorisez-les</li>' +
-          '<li>Si l\'app n\'y figure pas : supprimez son icône de l\'écran d\'accueil, ' +
-              'réinstallez-la depuis Safari, puis réactivez le rappel ici ' +
-              '<i>(vos données sont conservées)</i></li>' +
+          '<li>Si l\'app n\'y figure pas, il faut la réinstaller. <b>Téléchargez d\'abord une ' +
+              'sauvegarde</b> (plus bas) : supprimer l\'icône peut effacer vos données. ' +
+              'Ensuite, supprimez l\'icône, réinstallez l\'app depuis Safari et ' +
+              'restaurez la sauvegarde</li>' +
         '</ol>';
     } else if (env.isAndroid) {
       steps =

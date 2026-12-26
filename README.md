@@ -63,7 +63,7 @@ L'app est servie par un *service worker* en « réseau d'abord » pour son code
 (HTML/CSS/JS) : **au lancement suivant un déploiement, la nouvelle version est
 chargée automatiquement**. Le cache ne sert que de secours hors-ligne.
 
-La version installée s'affiche en petit **à droite du titre** (`v0.09`), et dans
+La version installée s'affiche en petit **à droite du titre** (`v0.10`), et dans
 Réglages → **Version**, avec un bouton pour forcer une vérification. Si une nouvelle
 version arrive pendant que l'app est ouverte, un bandeau « Nouvelle version
 disponible » apparaît.
@@ -75,6 +75,8 @@ et `VERSION` dans `sw.js`, puis pousser.
 > l'ancien code (l'ancien service worker servait tout depuis le cache).
 > Un rechargement forcé, ou une désinstallation/réinstallation, règle le cas une
 > dernière fois ; ensuite les mises à jour se font toutes seules.
+> **Sur iPhone, exporter une sauvegarde avant de supprimer l'icône** : une app d'écran
+> d'accueil a son propre stockage, séparé de Safari, et rien ne garantit qu'il survive.
 
 ## Déploiement
 
@@ -105,8 +107,8 @@ Un bouton **Envoyer une notification test** permet de vérifier immédiatement.
 ### Autorisation refusée : comment la rétablir
 
 - **iPhone** : Réglages iOS → Notifications → *Habits* → autoriser. Si l'app n'y figure
-  pas, supprimez son icône, réinstallez-la depuis Safari, puis réactivez le rappel
-  (les données sont conservées : elles appartiennent au site, pas à l'icône).
+  pas, il faut la réinstaller : **exportez d'abord une sauvegarde** (supprimer l'icône peut
+  effacer les données), puis supprimez l'icône, réinstallez depuis Safari et restaurez.
 - **Android** : appui long sur l'icône → Infos sur l'appli → Notifications ; ou
   Chrome → ⋮ → Paramètres → Paramètres des sites → Notifications.
 - **Ordinateur** : icône à gauche de la barre d'adresse → Notifications → Autoriser.
