@@ -12,7 +12,7 @@
    ============================================================ */
 
 const STORE_KEY = 'habits.v1';
-const APP_VERSION = '0.13';
+const APP_VERSION = '0.14';
 
 /* Zoom : compact / normal / large. Une tuile plus large montre plus d'historique. */
 const ZOOM_LEVELS = 3;
@@ -44,6 +44,7 @@ const EMOJIS = [
 ];
 
 const DAY_LETTERS = ['lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.', 'dim.'];
+const DAY_NAMES = ['lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi', 'dimanche'];
 const DAY_INITIALS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
 const DOW_SIDE = ['', 'Mar', '', 'Jeu', '', 'Sam', ''];
 const MONTH_LETTERS = ['J', 'F', 'M', 'A', 'M', 'J', 'J', 'A', 'S', 'O', 'N', 'D'];
@@ -59,7 +60,6 @@ const ICON = {
   trash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6.5 7l1 14h9l1-14"/><path d="M10 11v6M14 11v6"/></svg>',
   hash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 3.5 8 20.5M16 3.5l-2 17M4 9h17M3 15h17"/></svg>',
   percent: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M19 5 5 19"/><circle cx="6.8" cy="6.8" r="2.6"/><circle cx="17.2" cy="17.2" r="2.6"/></svg>',
-  drop: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3.5s6 6.3 6 10.3a6 6 0 0 1-12 0c0-4 6-10.3 6-10.3z"/></svg>',
   trend: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-5 4 3 7-8"/><path d="M14.5 7H20v5.5"/></svg>',
   calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="6" width="16" height="14" rx="4"/><path d="M4 11h16M9 3.5V7M15 3.5V7"/></svg>',
 };
@@ -368,49 +368,39 @@ function countRange(id, fromKey, toKey) {
   return n;
 }
 
-function currentStreak(id) {
-  const t = todayDate();
-  let d = isChecked(id, keyOf(t)) ? t : addDays(t, -1);
-  let s = 0;
-  while (isChecked(id, keyOf(d))) {
-    s++;
-    d = addDays(d, -1);
-  }
-  return s;
-}
-
-/* Plus longue série atteinte pendant une année donnée, ou tout l'historique.
-   Une série commencée l'année d'avant compte en entier : sinon la série en
-   cours pourrait dépasser la meilleure, début janvier. */
-function bestStreak(id, year) {
-  const keys = Object.keys(state.checks[id] || {}).sort();
-  let best = 0, run = 0, prev = null;
-  for (const k of keys) {
-    if (prev !== null && keyOf(addDays(parseKey(prev), 1)) === k) run++;
-    else run = 1;
-    prev = k;
-    if (run > best && (year === undefined || +k.slice(0, 4) === year)) best = run;
-  }
-  return best;
-}
-
-/* Jours "comptables" pour une habitude sur [fromKey, toKey] :
-   entre sa création et aujourd'hui inclus. */
-function eligibleDays(h, fromKey, toKey) {
+/* Jours écoulés de la période, aujourd'hui inclus : 365 pour une année finie.
+   Le même nombre pour toutes les habitudes, quelle que soit leur première coche. */
+function elapsedDays(fromKey, toKey) {
   const t = keyOf(todayDate());
-  const lo = fromKey > h.createdAt ? fromKey : h.createdAt;
   const hi = toKey < t ? toKey : t;
-  if (lo > hi) return 0;
-  return daysBetween(parseKey(lo), parseKey(hi)) + 1;
+  return fromKey > hi ? 0 : daysBetween(parseKey(fromKey), parseKey(hi)) + 1;
 }
 
-function periodStats(habits, fromKey, toKey) {
-  let done = 0, eligible = 0;
-  for (const h of habits) {
-    done += countRange(h.id, fromKey, toKey);
-    eligible += eligibleDays(h, fromKey, toKey);
+/* Coches par jour de la semaine (lundi = 0) et par mois, sur la période */
+function checkCounts(id, fromKey, toKey) {
+  const byDay = Array(7).fill(0), byMonth = Array(12).fill(0);
+  let total = 0;
+  for (const k in state.checks[id]) {
+    if (k < fromKey || k > toKey) continue;
+    const d = parseKey(k);
+    byDay[(d.getDay() + 6) % 7]++;
+    byMonth[d.getMonth()]++;
+    total++;
   }
-  return { done, eligible, rate: eligible ? done / eligible : 0 };
+  return { byDay, byMonth, total };
+}
+
+/* Rang du ou des maximums. Rien en dessous de 3 coches, ou si plus de deux
+   sont à égalité : ce ne serait pas une tendance. */
+function peaks(counts) {
+  const max = Math.max(...counts);
+  const top = counts.map((n, i) => i).filter(i => counts[i] === max);
+  return counts.reduce((a, b) => a + b, 0) < 3 || top.length > 2 ? [] : top;
+}
+
+function peakDayLabel(top) {
+  if (top.length === 1) return DAY_NAMES[top[0]];
+  return top.map(i => DAY_LETTERS[i]).join(' et ');
 }
 
 /* ---------- État de l'interface ---------- */
@@ -1035,9 +1025,8 @@ function yearHeatHtml(habits, y) {
       if (d.getFullYear() === y) {
         if (k > tKey) bg = 'rgba(255,255,255,0.025)';
         else {
-          const existing = habits.filter(h => h.createdAt <= k);
-          const done = existing.filter(h => isChecked(h.id, k)).length;
-          const f = existing.length ? done / existing.length : 0;
+          const done = habits.filter(h => isChecked(h.id, k)).length;
+          const f = habits.length ? done / habits.length : 0;
           bg = f > 0 ? 'rgba(139,92,246,' + (0.14 + 0.72 * f).toFixed(2) + ')' : 'rgba(255,255,255,0.05)';
         }
       }
@@ -1068,9 +1057,8 @@ function monthHeatHtml(habits, month) {
     } else if (k > tKey) {
       cls.push('future');
     } else {
-      const existing = habits.filter(h => h.createdAt <= k);
-      const done = existing.filter(h => isChecked(h.id, k)).length;
-      const f = existing.length ? done / existing.length : 0;
+      const done = habits.filter(h => isChecked(h.id, k)).length;
+      const f = habits.length ? done / habits.length : 0;
       if (f > 0) {
         cls.push('lit');
         style = ' style="background:rgba(139,92,246,' + (0.16 + 0.62 * f).toFixed(2) + ')"';
@@ -1082,24 +1070,90 @@ function monthHeatHtml(habits, month) {
   return '<div class="heat">' + cells + '</div>';
 }
 
-function habitRowsHtml(habits, fromKey, toKey) {
+function fmtDecimal(n) {
+  return n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+}
+
+function monthName(i) {
+  return new Date(2026, i, 1).toLocaleDateString('fr-FR', { month: 'long' });
+}
+
+/* Fréquence dans l'unité qui parle : à la semaine, sinon au mois */
+function rhythm(perDay) {
+  if (perDay * 7 >= 1) return fmtDecimal(perDay * 7) + ' fois par semaine';
+  const perMonth = perDay * 365 / 12;
+  return perMonth >= 1 ? fmtDecimal(perMonth) + ' fois par mois' : 'moins d\'une fois par mois';
+}
+
+/* Ce qui caractérise l'habitude sur la période, en une ligne */
+function habitNote(h, counts, period) {
+  const days = elapsedDays(period.fromKey, period.toKey);
+  if (ui.statsMode === 'year') {
+    const notes = [];
+    if (counts.total && days >= 14) notes.push(rhythm(counts.total / days));
+    const top = peaks(counts.byMonth);
+    if (top.length === 1) notes.push('surtout en ' + monthName(top[0]) + ' (' + counts.byMonth[top[0]] + ')');
+    return notes.join(' · ');
+  }
+  if (period.canNext) {             /* mois terminé : comparable au précédent */
+    const before = addMonths(ui.statsMonth, -1);
+    const diff = counts.total - countRange(h.id, keyOf(before), keyOf(addDays(ui.statsMonth, -1)));
+    const name = monthName(before.getMonth());
+    if (!diff) return counts.total ? 'autant qu\'en ' + name : '';
+    return Math.abs(diff) + (diff > 0 ? ' de plus' : ' de moins') + ' qu\'en ' + name;
+  }
+  return '';
+}
+
+/* Habitudes × jours de la semaine. L'intensité se lit ligne par ligne : chaque
+   habitude est comparée à elle-même, le jour le plus fréquent en couleur pleine. */
+function weekdayHtml(habits, all) {
+  const row = (label, color, byDay, id) => {
+    const max = Math.max(...byDay), top = peaks(byDay);
+    return (
+      '<div class="wd-row' + (id ? '' : ' wd-all') + '"' + (id ? ' data-card="' + id + '"' : '') + '>' +
+        '<span class="wd-name">' + label + '</span>' +
+        byDay.map((n, i) => {
+          const best = top.includes(i);
+          const bg = best ? color : hexAlpha(color, n ? 0.08 + 0.34 * n / max : 0.05);
+          return '<i class="' + (best ? 'best' : '') + '" style="background:' + bg + '">' + (n || '') + '</i>';
+        }).join('') +
+      '</div>'
+    );
+  };
+  const rows = habits.map((h, i) => [h, all[i]]).filter(([, c]) => c.total);
+  if (!rows.length) return '';
+  const sum = DAY_NAMES.map((_, d) => rows.reduce((n, [, c]) => n + c.byDay[d], 0));
+  return (
+    '<div class="stats-card">' +
+      '<div class="stats-card-title"><h3>Jours de la semaine</h3><div class="badge">' + ICON.calendar + '</div></div>' +
+      '<div class="wd-row wd-head"><span></span>' + DAY_INITIALS.map(l => '<b>' + l + '</b>').join('') + '</div>' +
+      (rows.length > 1 ? row('Toutes', '#8B5CF6', sum) : '') +
+      rows.map(([h, c]) => row(h.emoji + ' ' + escapeHtml(h.name), h.color, c.byDay, h.id)).join('') +
+    '</div>'
+  );
+}
+
+function habitRowsHtml(habits, all, period) {
   if (!habits.length) return '';
+  const days = elapsedDays(period.fromKey, period.toKey);
   return (
     '<div class="stats-card">' +
       '<div class="stats-card-title"><h3>Par habitude</h3></div>' +
-      habits.map(h => {
-        const done = countRange(h.id, fromKey, toKey);
-        const elig = eligibleDays(h, fromKey, toKey);
-        const pct = elig ? Math.round((done / elig) * 100) : 0;
+      habits.map((h, i) => {
+        const done = all[i].total;
+        const pct = days ? Math.round((done / days) * 100) : 0;
+        const note = habitNote(h, all[i], period);
         return (
           '<div class="hstat" data-card="' + h.id + '">' +
             '<div class="chip sm" style="background:' + hexAlpha(h.color, 0.16) + '">' + h.emoji + '</div>' +
             '<div class="hstat-main">' +
               '<div class="hstat-top">' +
                 '<span class="name">' + escapeHtml(h.name) + '</span>' +
-                '<span class="val">' + done + '/' + elig + ' · ' + pct + '%</span>' +
+                '<span class="val">' + done + '/' + days + ' · ' + pct + '%</span>' +
               '</div>' +
               '<div class="hbar"><i style="width:' + pct + '%;background:' + h.color + '"></i></div>' +
+              (note ? '<p class="hnote">' + note + '</p>' : '') +
             '</div>' +
           '</div>'
         );
@@ -1141,21 +1195,28 @@ function statsPeriod() {
   };
 }
 
-/* Jours avec au moins une habitude cochée */
-function activeDays(habits, fromKey, toKey) {
-  const days = new Set();
-  for (const h of habits) {
-    for (const k in state.checks[h.id]) if (k >= fromKey && k <= toKey) days.add(k);
-  }
-  return days.size;
-}
-
-function statsCountHtml(habits, period) {
-  const st = periodStats(habits, period.fromKey, period.toKey);
-  return statPairHtml(
-    { icon: ICON.hash, value: st.done, label: 'Réalisations' },
-    { icon: ICON.percent, value: Math.round(st.rate * 100), label: 'Taux de réussite' }
-  );
+/* Les parties chiffrées des statistiques, recalculées à chaque période */
+function statsParts(habits, period) {
+  const all = habits.map(h => checkCounts(h.id, period.fromKey, period.toKey));
+  const days = elapsedDays(period.fromKey, period.toKey);
+  const sum = (key, n) => Array.from({ length: n }, (_, i) => all.reduce((t, c) => t + c[key][i], 0));
+  const done = all.reduce((t, c) => t + c.total, 0);
+  const rate = days && habits.length ? done / (days * habits.length) : 0;
+  const words = text => '<span class="word">' + (text || '—') + '</span>';
+  const month = peaks(sum('byMonth', 12));
+  return {
+    count: statPairHtml(
+      { icon: ICON.hash, value: done, label: 'Réalisations' },
+      { icon: ICON.percent, value: Math.round(rate * 100), label: 'Taux de réussite' }
+    ),
+    extra: statPairHtml(
+      { icon: ICON.calendar, value: words(peakDayLabel(peaks(sum('byDay', 7)))), label: 'Jour le plus actif' },
+      ui.statsMode === 'year'
+        ? { icon: ICON.trend, value: words(month.map(monthName).join(' et ')), label: 'Mois le plus actif' }
+        : { icon: ICON.trend, value: days ? fmtDecimal(done / days) : 0, label: 'Habitudes par jour' }
+    ),
+    rows: weekdayHtml(habits, all) + habitRowsHtml(habits, all, period),
+  };
 }
 
 /* Après un balayage : l'intitulé suit aussitôt, les chiffres une fois la bande
@@ -1169,15 +1230,14 @@ function onStatsMonth(month) {
   els.stats.querySelector('[data-period="1"]').disabled = !period.canNext;
   clearTimeout(statsRefresh);
   statsRefresh = setTimeout(() => {
-    const count = $('#stats-count'), rows = $('#stats-rows');
-    if (ui.statsMode !== 'month' || !count) return;
-    const habits = catHabits(), now = statsPeriod();
-    count.innerHTML = statsCountHtml(habits, now);
-    rows.innerHTML = habitRowsHtml(habits, now.fromKey, now.toKey);
+    if (ui.statsMode !== 'month' || !$('#stats-count')) return;
+    const parts = statsParts(catHabits(), statsPeriod());
+    for (const name in parts) $('#stats-' + name).innerHTML = parts[name];
   }, 340);
 }
 
 function renderStats() {
+  if (ui.tab !== 'stats') return;       /* setTab la dessine à l'ouverture */
   if (!state.habits.length) {
     els.stats.innerHTML =
       '<div class="empty fade-in">' +
@@ -1193,21 +1253,8 @@ function renderStats() {
   const isMonth = ui.statsMode === 'month';
 
   const period = statsPeriod();
-  let curStreak = 0, best = 0;
-  for (const h of habits) {
-    curStreak = Math.max(curStreak, currentStreak(h.id));
-    best = Math.max(best, bestStreak(h.id, isMonth ? undefined : ui.statsYear));
-  }
-
-  const countTiles = '<div id="stats-count">' + statsCountHtml(habits, period) + '</div>';
-  /* une année passée n'a plus de série en cours */
-  const pastYear = !isMonth && ui.statsYear < t.getFullYear();
-  const streakTiles = statPairHtml(
-    pastYear
-      ? { icon: ICON.calendar, value: activeDays(habits, period.fromKey, period.toKey), label: 'Jours actifs' }
-      : { icon: ICON.drop, value: curStreak, label: 'Série en cours' },
-    { icon: ICON.drop, value: best, label: isMonth ? 'Meilleure série' : 'Meilleure série en ' + ui.statsYear }
-  );
+  const parts = statsParts(habits, period);
+  const part = name => '<div id="stats-' + name + '">' + parts[name] + '</div>';
 
   els.stats.innerHTML =
     chipsHtml({ home: false }) +
@@ -1221,14 +1268,14 @@ function renderStats() {
       '<button class="icon-btn" data-period="1" aria-label="Période suivante"' + (period.canNext ? '' : ' disabled') + '>' + ICON.right + '</button>' +
     '</div>' +
     (isMonth
-      ? countTiles +
+      ? part('count') +
         '<div class="stats-card">' +
           '<div class="heat-head">' + DAY_LETTERS.map(l => '<span>' + l.replace('.', '') + '</span>').join('') + '</div>' +
           '<div id="heat-pager" class="pager"></div>' +
         '</div>' +
-        streakTiles
+        part('extra')
       : yearHeatHtml(habits, ui.statsYear) +
-        countTiles +
+        part('count') +
         '<div class="stats-card">' +
           '<div class="stats-card-title"><h3>Réalisations / Mois</h3><div class="badge">' + ICON.trend + '</div></div>' +
           '<div class="chart-wrap" id="area-chart"></div>' +
@@ -1236,8 +1283,8 @@ function renderStats() {
             '<em class="' + (ui.statsYear === t.getFullYear() && m === t.getMonth() ? 'now' : '') + '">' + l + '</em>'
           ).join('') + '</div>' +
         '</div>' +
-        streakTiles) +
-    '<div id="stats-rows">' + habitRowsHtml(habits, period.fromKey, period.toKey) + '</div>';
+        part('extra')) +
+    part('rows');
 
   if (isMonth) {
     statsPager = createPager($('#heat-pager'), {
@@ -1365,7 +1412,7 @@ function onDetailMonth(month) {
 function renderDetail(keepScroll) {
   const h = state.habits.find(x => x.id === ui.detailId);
   if (!h) return;
-  const s = currentStreak(h.id);
+  const top = peaks(checkCounts(h.id, '', '9999').byDay);
   const before = keepScroll && els.detailBody.querySelector('.tl-scroll');
   const back = before ? before.scrollWidth - before.clientWidth - before.scrollLeft : 0;
 
@@ -1380,9 +1427,8 @@ function renderDetail(keepScroll) {
     '</div>' +
     detailGridHtml(h) +
     '<div class="detail-chips">' +
-      '<div class="dchip">🔥 ' + s + '</div>' +
-      '<div class="dchip">🏆 ' + bestStreak(h.id) + '</div>' +
       '<div class="dchip">Σ ' + totalChecks(h.id) + '</div>' +
+      (top.length ? '<div class="dchip dchip-day">Surtout ' + (top.length === 1 ? 'le ' : '') + peakDayLabel(top) + '</div>' : '') +
       '<div class="spacer"></div>' +
       '<button class="icon-btn" data-edit aria-label="Modifier">' + ICON.pencil + '</button>' +
       '<button class="icon-btn" data-delete aria-label="Supprimer">' + ICON.trash + '</button>' +

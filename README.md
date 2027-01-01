@@ -25,7 +25,8 @@ stockées sur votre appareil (aucun serveur, aucun compte).
   une ligne par semaine ; en taille Large, l'en-tête L M M J V S D est affiché.
   Une colonne = toujours le même jour de la semaine, ce qui rend les motifs visibles
 - 🟩 Grilles de progression teintées à la couleur de l'habitude
-- 🔥 Séries en cours et records (jours d'affilée), dans la fiche et les statistiques ; l'accueil affiche le nombre de fois au total
+- 🗓️ **Jours de la semaine** : grille habitudes × jours, avec le jour où chacune est le plus souvent faite ;
+  rythme par semaine, mois le plus actif, comparaison avec le mois précédent
 - 📊 Statistiques **par mois** : réalisations, taux de réussite, calendrier de chaleur, détail par habitude
 - 📈 Statistiques **par année** : grande grille de l'année, courbe « Réalisations / Mois », détail par habitude
 - 📅 Fiche par habitude : **historique complet** à faire défiler (une année au minimum, puis jusqu'à
@@ -64,7 +65,7 @@ L'app est servie par un *service worker* en « réseau d'abord » pour son code
 (HTML/CSS/JS) : **au lancement suivant un déploiement, la nouvelle version est
 chargée automatiquement**. Le cache ne sert que de secours hors-ligne.
 
-La version installée s'affiche en petit **à droite du titre** (`v0.13`), et dans
+La version installée s'affiche en petit **à droite du titre** (`v0.14`), et dans
 Réglages → **Version**, avec un bouton pour forcer une vérification. Si une nouvelle
 version arrive pendant que l'app est ouverte, un bandeau « Nouvelle version
 disponible » apparaît.

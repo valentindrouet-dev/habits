@@ -901,6 +901,17 @@ button {
 
 .detail-chips .spacer { flex: 1; }
 
+.dchip-day {
+  display: block;
+  min-width: 0;
+  line-height: 40px;
+  font-family: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .divider {
   height: 1px;
   background: var(--line);
@@ -1227,6 +1238,67 @@ button {
   border-radius: 3px;
   transition: width 0.4s ease;
 }
+
+.hnote { margin: 6px 0 0; font-size: 11.5px; line-height: 1.35; color: var(--dim); }
+
+.stat-tile .word {
+  display: block;
+  margin: 0;
+  font-size: 22px;
+  line-height: 42px;        /* même hauteur qu'un chiffre de 36 px */
+  color: var(--text);
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.stat-tile .word::first-letter { text-transform: uppercase; }
+
+/* Habitudes × jours de la semaine */
+
+.wd-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(7, 27px);
+  gap: 2px;
+  align-items: center;
+  margin-bottom: 2px;
+  cursor: pointer;
+}
+
+.wd-head, .wd-all { cursor: default; }
+.wd-head { margin-bottom: 6px; }
+.wd-all { margin-bottom: 10px; }
+
+.wd-head b {
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--dim);
+}
+
+.wd-name {
+  padding-right: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wd-row i {
+  height: 27px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-style: normal;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.wd-row i.best { color: #101014; font-weight: 700; }
+.wd-all i.best { color: #fff; }
 
 /* ---------- Feuille Réglages ---------- */
 
