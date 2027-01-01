@@ -988,6 +988,11 @@ button {
   color: var(--text);
 }
 
+/* Choix de l'année dans la vue complète */
+.segmented.years { margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+.segmented.years::-webkit-scrollbar { display: none; }
+.segmented.years button { min-width: 64px; padding: 8px; font-family: var(--mono); }
+
 .period-nav {
   display: flex;
   align-items: center;

@@ -16,7 +16,8 @@ stockées sur votre appareil (aucun serveur, aucun compte).
 - 🔍 **3 tailles par mode** : en grille, le bouton chiffré de la pilule choisit
   **4, 3 ou 2 habitudes par ligne** ; ailleurs S / M / L. Réglable au bouton
   ou au **pincement à deux doigts**. Chaque vue garde sa propre taille
-- 📆 **Toute l'année dans les grandes cartes** : d'un coup d'œil en taille S ; en M (6 mois)
+- 📆 **Une année à la fois dans les grandes cartes**, avec son compte ; un sélecteur (2026, 2027…)
+  apparaît dès qu'il y en a plusieurs. Toute l'année d'un coup d'œil en taille S ; en M (6 mois)
   et L (4 mois), glissez la frise pour remonter le temps, toutes les cartes suivent
 - 👉 **Balayage gauche/droite** sur le calendrier du mois (fiche d'habitude et statistiques)
   pour passer d'un mois à l'autre
@@ -63,7 +64,7 @@ L'app est servie par un *service worker* en « réseau d'abord » pour son code
 (HTML/CSS/JS) : **au lancement suivant un déploiement, la nouvelle version est
 chargée automatiquement**. Le cache ne sert que de secours hors-ligne.
 
-La version installée s'affiche en petit **à droite du titre** (`v0.12`), et dans
+La version installée s'affiche en petit **à droite du titre** (`v0.13`), et dans
 Réglages → **Version**, avec un bouton pour forcer une vérification. Si une nouvelle
 version arrive pendant que l'app est ouverte, un bandeau « Nouvelle version
 disponible » apparaît.

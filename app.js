@@ -12,7 +12,7 @@
    ============================================================ */
 
 const STORE_KEY = 'habits.v1';
-const APP_VERSION = '0.12';
+const APP_VERSION = '0.13';
 
 /* Zoom : compact / normal / large. Une tuile plus large montre plus d'historique. */
 const ZOOM_LEVELS = 3;
@@ -379,14 +379,17 @@ function currentStreak(id) {
   return s;
 }
 
-function bestStreak(id) {
+/* Plus longue série atteinte pendant une année donnée, ou tout l'historique.
+   Une série commencée l'année d'avant compte en entier : sinon la série en
+   cours pourrait dépasser la meilleure, début janvier. */
+function bestStreak(id, year) {
   const keys = Object.keys(state.checks[id] || {}).sort();
   let best = 0, run = 0, prev = null;
   for (const k of keys) {
     if (prev !== null && keyOf(addDays(parseKey(prev), 1)) === k) run++;
     else run = 1;
     prev = k;
-    if (run > best) best = run;
+    if (run > best && (year === undefined || +k.slice(0, 4) === year)) best = run;
   }
   return best;
 }
@@ -422,7 +425,8 @@ const ui = {
   statsYear: now.getFullYear(),
   detailId: null,
   detailMonth: new Date(now.getFullYear(), now.getMonth(), 1),
-  timelineBack: 0,          /* recul des frises de la vue complète, en part de leur largeur */
+  listYear: now.getFullYear(),   /* année affichée dans la vue complète */
+  timelineBack: null,       /* recul de ses frises, en part de leur largeur ; null = position de repos */
   editId: null,
   editEmoji: '⭐',
   editColor: PALETTE[4],
@@ -601,9 +605,9 @@ function weeksGridHtml(h, weeks, cls, selKey) {
 
 /* ---------- Frise chronologique (fiche et vue complète) ----------
 
-   Une colonne par semaine, du lundi au dimanche. Elle couvre au moins une année
-   glissante et remonte jusqu'à la première coche : une fenêtre fixe plus courte
-   masquait les coches anciennes, qui semblaient perdues.
+   Une colonne par semaine, du lundi au dimanche. Dans la vue complète, elle
+   couvre une année civile, à choisir. Dans la fiche, elle est continue : au moins
+   une année glissante, et jusqu'à la première coche.
 
    Dessinée en SVG : un tracé des jours vides, partagé par toutes les cartes, et
    un tracé des coches par habitude. Avec une case HTML par jour, une année pour
@@ -624,15 +628,27 @@ function dayPath(i) {
   return 'M' + (x + 6) + ' ' + y + 'h8q6 0 6 6v8q0 6-6 6h-8q-6 0-6-6v-8q0-6 6-6z';
 }
 
-/* Période couverte par ces habitudes, et place de chaque jour dans le dessin. */
-function timelineRange(habits) {
-  const today = todayDate();
-  const lastMonday = mondayOf(today);
-
+function firstCheck(habits) {
   let first = null;
   for (const h of habits) {
     for (const k in state.checks[h.id]) if (first === null || k < first) first = k;
   }
+  return first;
+}
+
+/* Années à proposer : de la première coche à aujourd'hui, sans trou. */
+function checkedYears() {
+  const last = todayDate().getFullYear();
+  const first = parseInt(firstCheck(state.habits), 10);
+  const years = [];
+  for (let y = Math.max(first || last, last - MAX_WEEKS / YEAR_WEEKS); y <= last; y++) years.push(y);
+  return years.length ? years : [last];
+}
+
+/* Tout l'historique de ces habitudes, une année glissante au minimum. */
+function historyRange(habits) {
+  const lastMonday = mondayOf(todayDate());
+  const first = firstCheck(habits);
   let weeks = YEAR_WEEKS;
   if (first !== null) {
     const d = parseKey(first);
@@ -641,13 +657,26 @@ function timelineRange(habits) {
     if (span > weeks) weeks = Math.min(span, MAX_WEEKS);
   }
 
-  const start = addDays(lastMonday, -(weeks - 1) * 7);
-  const todayKey = keyOf(today);
+  return timelineRange(addDays(lastMonday, -(weeks - 1) * 7), weeks);
+}
+
+/* Du 1er janvier au 31 décembre ; les jours voisins de la 1re et de la dernière
+   semaine ne sont pas dessinés. */
+function yearRange(year) {
+  const start = mondayOf(new Date(year, 0, 1));
+  const weeks = daysBetween(start, mondayOf(new Date(year, 11, 31))) / 7 + 1;
+  return timelineRange(start, weeks, year);
+}
+
+/* Place de chaque jour dans le dessin, éventuellement limité à une année. */
+function timelineRange(start, weeks, year) {
+  const todayKey = keyOf(todayDate());
   const at = {};                      /* "AAAA-MM-JJ" → rang du jour dans la frise */
   const months = [];
   let past = '', ahead = '';
   for (let i = 0; i < weeks * 7; i++) {
     const d = addDays(start, i);
+    if (year !== undefined && d.getFullYear() !== year) continue;
     const k = keyOf(d);
     at[k] = i;
     if (k <= todayKey) past += dayPath(i);
@@ -715,12 +744,14 @@ function timelineHtml(h, range, opts) {
    pour survivre à un nouveau rendu (cocher un jour ne doit pas ramener à
    aujourd'hui) comme à un changement de taille. */
 let timelineX = 0;
+let timelineRest = 1;       /* bord droit au repos, en part de la largeur : aujourd'hui, ou fin d'année */
 
 function placeTimelines() {
   const all = els.home.querySelectorAll('.tl-scroll');
   if (!all.length || !all[0].clientWidth) return;     /* onglet masqué : setTab s'en charge */
   const { scrollWidth, clientWidth } = all[0];
-  timelineX = Math.max(0, scrollWidth - clientWidth - ui.timelineBack * scrollWidth);
+  const right = ui.timelineBack === null ? timelineRest : 1 - ui.timelineBack;
+  timelineX = Math.max(0, right * scrollWidth - clientWidth);
   for (const el of all) el.scrollLeft = timelineX;
 }
 
@@ -792,6 +823,27 @@ function checkRowHtml(h, selKey, nDots) {
   );
 }
 
+/* Le total n'est ajouté que s'il dit autre chose que le compte de l'année. */
+function yearSubline(h, year) {
+  const total = totalChecks(h.id);
+  const n = countRange(h.id, year + '-01-01', year + '-12-31');
+  return n + ' fois en ' + year + (total === n ? '' : ' · ' + total + ' au total');
+}
+
+function yearTabsHtml() {
+  const years = checkedYears();
+  if (years.length < 2) return '';
+  return '<div class="segmented years">' + years.map(y =>
+    '<button data-list-year="' + y + '" class="' + (y === ui.listYear ? 'active' : '') + '">' + y + '</button>'
+  ).join('') + '</div>';
+}
+
+function setListYear(year) {
+  if (year === ui.listYear) return;
+  ui.listYear = year;
+  ui.timelineBack = null;
+}
+
 function cardHtml(h, selKey, range, visibleWeeks) {
   return (
     '<article class="card" data-card="' + h.id + '">' +
@@ -799,7 +851,7 @@ function cardHtml(h, selKey, range, visibleWeeks) {
         '<div class="chip" style="background:' + hexAlpha(h.color, 0.16) + '">' + h.emoji + '</div>' +
         '<div class="card-info">' +
           '<h3>' + escapeHtml(h.name) + '</h3>' +
-          '<p>' + habitSubline(h) + '</p>' +
+          '<p>' + yearSubline(h, ui.listYear) + '</p>' +
         '</div>' +
         checkBtnHtml(h, isChecked(h.id, selKey), 'check') +
       '</div>' +
@@ -871,9 +923,11 @@ function renderHome(animateId) {
       content = '<div class="check-list z' + z + '" data-sortable>' +
         list.map(h => checkRowHtml(h, selKey, ZOOM_DOTS[z])).join('') + '</div>';
     } else {
-      const range = timelineRange(state.habits);
-      content = timelineDefsHtml(range) + '<div class="card-list z' + z + '" data-sortable>' +
-        list.map(h => cardHtml(h, selKey, range, ZOOM_WEEKS.list[z])).join('') + '</div>';
+      const range = yearRange(ui.listYear);
+      const today = range.at[keyOf(todayDate())];
+      timelineRest = today === undefined ? 1 : timelineWidth(Math.floor(today / 7) + 1) / timelineWidth(range.weeks);
+      content = yearTabsHtml() + timelineDefsHtml(range) + '<div class="card-list z' + z + '" data-sortable>' +
+        list.map(h => cardHtml(h, selKey, range, z === 0 ? range.weeks : ZOOM_WEEKS.list[z])).join('') + '</div>';
     }
   }
 
@@ -1087,6 +1141,15 @@ function statsPeriod() {
   };
 }
 
+/* Jours avec au moins une habitude cochée */
+function activeDays(habits, fromKey, toKey) {
+  const days = new Set();
+  for (const h of habits) {
+    for (const k in state.checks[h.id]) if (k >= fromKey && k <= toKey) days.add(k);
+  }
+  return days.size;
+}
+
 function statsCountHtml(habits, period) {
   const st = periodStats(habits, period.fromKey, period.toKey);
   return statPairHtml(
@@ -1133,13 +1196,17 @@ function renderStats() {
   let curStreak = 0, best = 0;
   for (const h of habits) {
     curStreak = Math.max(curStreak, currentStreak(h.id));
-    best = Math.max(best, bestStreak(h.id));
+    best = Math.max(best, bestStreak(h.id, isMonth ? undefined : ui.statsYear));
   }
 
   const countTiles = '<div id="stats-count">' + statsCountHtml(habits, period) + '</div>';
+  /* une année passée n'a plus de série en cours */
+  const pastYear = !isMonth && ui.statsYear < t.getFullYear();
   const streakTiles = statPairHtml(
-    { icon: ICON.drop, value: curStreak, label: 'Série en cours' },
-    { icon: ICON.drop, value: best, label: 'Meilleure série' }
+    pastYear
+      ? { icon: ICON.calendar, value: activeDays(habits, period.fromKey, period.toKey), label: 'Jours actifs' }
+      : { icon: ICON.drop, value: curStreak, label: 'Série en cours' },
+    { icon: ICON.drop, value: best, label: isMonth ? 'Meilleure série' : 'Meilleure série en ' + ui.statsYear }
   );
 
   els.stats.innerHTML =
@@ -1233,7 +1300,7 @@ function buildAreaChart(habits, y) {
 /* ---------- Rendu : feuille détail ---------- */
 
 function detailGridHtml(h) {
-  const range = timelineRange([h]);
+  const range = historyRange([h]);
   return (
     '<div class="dgrid-row">' +
       '<div class="dow-col">' + DOW_SIDE.map(l => '<span>' + l + '</span>').join('') + '</div>' +
@@ -1633,6 +1700,7 @@ function importFromText(raw) {
   state.settings = next.settings;
   ui.catFilter = null;
   ui.selectedDay = todayDate();
+  setListYear(ui.selectedDay.getFullYear());
   save();
   els.importText.value = '';
   syncSettings();
@@ -2426,11 +2494,19 @@ document.addEventListener('click', e => {
     return;
   }
 
+  const listYear = target.closest('[data-list-year]');
+  if (listYear) {
+    setListYear(+listYear.dataset.listYear);
+    renderHome();
+    return;
+  }
+
   const dayNav = target.closest('[data-day-nav]');
   if (dayNav && !dayNav.disabled) {
     const next = addDays(ui.selectedDay, +dayNav.dataset.dayNav);
     if (next <= todayDate()) {
       ui.selectedDay = next;
+      setListYear(next.getFullYear());      /* passer au 31 décembre montre l'année concernée */
       renderHeader();
       renderHome();
     }
@@ -2439,6 +2515,7 @@ document.addEventListener('click', e => {
 
   if (target.closest('[data-day-reset]')) {
     ui.selectedDay = todayDate();
+    setListYear(ui.selectedDay.getFullYear());
     renderHeader();
     renderHome();
     return;
@@ -2655,7 +2732,10 @@ document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   const t = keyOf(todayDate());
   if (t !== ui.lastRenderDay) {
-    if (ui.lastRenderDay === keyOf(ui.selectedDay)) ui.selectedDay = todayDate();
+    if (ui.lastRenderDay === keyOf(ui.selectedDay)) {
+      ui.selectedDay = todayDate();
+      setListYear(ui.selectedDay.getFullYear());
+    }
     ui.lastRenderDay = t;
     renderAll();
   }
